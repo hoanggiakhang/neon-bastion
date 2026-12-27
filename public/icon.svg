@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg-glow" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#0d1b3e"/>
+      <stop offset="60%" stop-color="#070c1e"/>
+      <stop offset="100%" stop-color="#050814"/>
+    </radialGradient>
+    <filter id="cyan-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="magenta-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Space background -->
+  <rect width="512" height="512" rx="96" fill="url(#bg-glow)"/>
+
+  <!-- Subtle outer tactical ring -->
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#00f3ff" stroke-opacity="0.16" stroke-width="2" stroke-dasharray="10 10"/>
+  <circle cx="256" cy="256" r="158" fill="none" stroke="#ff2bd6" stroke-opacity="0.22" stroke-width="2"/>
+
+  <!-- Connectors from fortress to 6 satellite nodes -->
+  <g stroke="#00f3ff" stroke-opacity="0.55" stroke-width="3">
+    <line x1="256" y1="256" x2="256" y2="98"/>
+    <line x1="256" y1="256" x2="393" y2="177"/>
+    <line x1="256" y1="256" x2="393" y2="335"/>
+    <line x1="256" y1="256" x2="256" y2="414"/>
+    <line x1="256" y1="256" x2="119" y2="335"/>
+    <line x1="256" y1="256" x2="119" y2="177"/>
+  </g>
+
+  <!-- Outer hexagonal fortress -->
+  <polygon
+    points="256,144 353,200 353,312 256,368 159,312 159,200"
+    fill="#09132b"
+    stroke="#00f3ff"
+    stroke-width="10"
+    stroke-linejoin="round"
+    filter="url(#cyan-glow)"
+  />
+
+  <!-- Inner magenta hexagon armor ring -->
+  <polygon
+    points="256,182 320,219 320,293 256,330 192,293 192,219"
+    fill="#140c29"
+    stroke="#ff2bd6"
+    stroke-width="6"
+    stroke-linejoin="round"
+    filter="url(#magenta-glow)"
+  />
+
+  <!-- Core crystal -->
+  <polygon
+    points="256,216 291,236 291,276 256,296 221,276 221,236"
+    fill="#00f3ff"
+    fill-opacity="0.88"
+    filter="url(#cyan-glow)"
+  />
+  <circle cx="256" cy="256" r="14" fill="#ffffff"/>
+
+  <!-- 6 Satellite turret nodes -->
+  <g filter="url(#magenta-glow)">
+    <circle cx="256" cy="98" r="22" fill="#0b1126" stroke="#ff2bd6" stroke-width="5"/>
+    <circle cx="256" cy="98" r="7" fill="#00f3ff"/>
+
+    <circle cx="393" cy="177" r="22" fill="#0b1126" stroke="#00f3ff" stroke-width="5"/>
+    <circle cx="393" cy="177" r="7" fill="#ff2bd6"/>
+
+    <circle cx="393" cy="335" r="22" fill="#0b1126" stroke="#ff2bd6" stroke-width="5"/>
+    <circle cx="393" cy="335" r="7" fill="#00f3ff"/>
+
+    <circle cx="256" cy="414" r="22" fill="#0b1126" stroke="#00f3ff" stroke-width="5"/>
+    <circle cx="256" cy="414" r="7" fill="#ff2bd6"/>
+
+    <circle cx="119" cy="335" r="22" fill="#0b1126" stroke="#ff2bd6" stroke-width="5"/>
+    <circle cx="119" cy="335" r="7" fill="#00f3ff"/>
+
+    <circle cx="119" cy="177" r="22" fill="#0b1126" stroke="#00f3ff" stroke-width="5"/>
+    <circle cx="119" cy="177" r="7" fill="#ff2bd6"/>
+  </g>
+</svg>
