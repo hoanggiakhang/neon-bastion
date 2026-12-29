@@ -1063,10 +1063,13 @@ button:disabled {
   background: radial-gradient(circle at 50% 34%, rgba(6, 16, 40, 0.62) 0%, rgba(4, 7, 19, 0.92) 72%);
   backdrop-filter: blur(2.5px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 
 .lobby-hero {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1131,6 +1134,7 @@ button:disabled {
 }
 
 .lobby-tier-section {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1254,6 +1258,7 @@ button:disabled {
 }
 
 .lobby-actions {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2472,5 +2477,147 @@ button:disabled {
 
   .btn-primary-glow {
     height: 46px;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*                           Mid-Run Resume Run Card                          */
+/* -------------------------------------------------------------------------- */
+
+.resume-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    135deg,
+    rgba(0, 229, 255, 0.12) 0%,
+    rgba(10, 22, 48, 0.94) 52%,
+    rgba(56, 249, 215, 0.12) 100%
+  );
+  border: 1.5px solid rgba(56, 249, 215, 0.65);
+  box-shadow:
+    0 0 22px rgba(56, 249, 215, 0.18),
+    inset 0 0 18px rgba(0, 229, 255, 0.08);
+  flex: 0 0 auto;
+}
+
+.resume-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.resume-title {
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--neon-mint);
+}
+
+.resume-perk-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 209, 102, 0.22), rgba(255, 46, 196, 0.24));
+  border: 1px solid var(--neon-gold);
+  color: #ffe28a;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  box-shadow: 0 0 12px rgba(255, 209, 102, 0.3);
+  animation: resumePerkPulse 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes resumePerkPulse {
+  from {
+    opacity: 0.8;
+    box-shadow: 0 0 8px rgba(255, 209, 102, 0.24);
+  }
+  to {
+    opacity: 1;
+    box-shadow: 0 0 16px rgba(255, 46, 196, 0.45);
+  }
+}
+
+.resume-subtitle {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.resume-saved-at {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.resume-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.resume-btn {
+  flex: 1 1 auto;
+  height: 42px;
+  font-size: 13px;
+  letter-spacing: 0.07em;
+}
+
+.resume-new-btn {
+  flex: 0 0 auto;
+  height: 42px;
+  padding: 0 13px;
+  font-size: 11.5px;
+  border-color: rgba(255, 209, 102, 0.4);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.pause-save-btn {
+  width: 100%;
+  padding: 0 12px;
+  border-color: rgba(56, 249, 215, 0.55);
+  background: rgba(56, 249, 215, 0.12);
+  color: var(--neon-mint);
+}
+
+.confirm-resume-modal {
+  z-index: 75;
+}
+
+.confirm-resume-modal .modal-card {
+  border-color: rgba(255, 209, 102, 0.65);
+  box-shadow: 0 20px 64px rgba(0, 0, 0, 0.9), 0 0 34px rgba(255, 209, 102, 0.2);
+}
+
+.confirm-resume-modal .modal-title {
+  color: var(--neon-gold);
+}
+
+.confirm-resume-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--text-primary);
+}
+
+@media (max-height: 680px) {
+  .resume-card {
+    padding: 9px 11px;
+    gap: 5px;
+    margin-top: 8px;
+  }
+
+  .resume-btn,
+  .resume-new-btn {
+    height: 38px;
   }
 }

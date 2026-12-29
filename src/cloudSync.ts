@@ -75,6 +75,11 @@ function getStorage(): Storage | null {
 
 function getEnvClientId(): string {
   try {
+    const procEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } })
+      .process?.env;
+    if (procEnv && typeof procEnv.VITE_GOOGLE_CLIENT_ID === 'string') {
+      return procEnv.VITE_GOOGLE_CLIENT_ID.trim();
+    }
     const env = (import.meta as { env?: Record<string, string | undefined> }).env;
     const raw = env?.VITE_GOOGLE_CLIENT_ID;
     return typeof raw === 'string' ? raw.trim() : '';
@@ -689,11 +694,14 @@ export class GoogleDriveSyncManager {
     this.updateState({ status: 'syncing', errorMessage: null });
 
     try {
-      const localCopy: SaveData = {
+      const cloned = sanitizeSave(conflict.local) ?? {
         ...conflict.local,
         bestWaveByTier: { ...conflict.local.bestWaveByTier },
         workshopLevels: { ...conflict.local.workshopLevels },
         settings: { ...conflict.local.settings },
+      };
+      const localCopy: SaveData = {
+        ...cloned,
         updatedAt: Date.now(),
       };
       saveGame(localCopy, { touchTimestamp: false });

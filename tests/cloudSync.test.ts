@@ -345,20 +345,26 @@ describe('GoogleDriveSyncManager', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
   it('flips from unconfigured to signed_out when custom client ID is configured', () => {
-    const manager = new GoogleDriveSyncManager({ fetchImpl: vi.fn() as typeof fetch });
-    expect(manager.getState().status).toBe('unconfigured');
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
+    try {
+      const manager = new GoogleDriveSyncManager({ fetchImpl: vi.fn() as typeof fetch });
+      expect(manager.getState().status).toBe('unconfigured');
 
-    manager.setCustomClientId('12345.apps.googleusercontent.com');
-    expect(localStorage.getItem(CUSTOM_CLIENT_ID_KEY)).toBe('12345.apps.googleusercontent.com');
-    expect(manager.getState().status).toBe('signed_out');
+      manager.setCustomClientId('12345.apps.googleusercontent.com');
+      expect(localStorage.getItem(CUSTOM_CLIENT_ID_KEY)).toBe('12345.apps.googleusercontent.com');
+      expect(manager.getState().status).toBe('signed_out');
 
-    manager.setCustomClientId('   ');
-    expect(manager.getState().status).toBe('unconfigured');
+      manager.setCustomClientId('   ');
+      expect(manager.getState().status).toBe('unconfigured');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('signs in, fetches userinfo, and uploads a new save via multipart POST to appDataFolder', async () => {

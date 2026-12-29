@@ -17,6 +17,7 @@ import { GameEngine } from '../engine/GameEngine';
 import { formatNum, loc, t } from '../i18n';
 import { CanvasRenderer } from '../renderer/CanvasRenderer';
 import {
+  activeRunMatches,
   computeSaveProgressScore,
   exportSaveString,
   getWorkshopCost,
@@ -24,6 +25,7 @@ import {
   purchaseWorkshopUpgrade,
   resetSave,
   saveGame,
+  settleActiveRunSnapshot,
 } from '../save';
 import type {
   BuyMultiplier,
@@ -237,6 +239,20 @@ export class AppUI {
   private conflictUseLocalBtnEl!: HTMLButtonElement;
   private conflictUseCloudBtnEl!: HTMLButtonElement;
 
+  // Lobby Resume Card & Confirm Settle Modal
+  private resumeCardEl!: HTMLDivElement;
+  private resumeTitleEl!: HTMLDivElement;
+  private resumeSubtitleEl!: HTMLDivElement;
+  private resumePerkBadgeEl!: HTMLDivElement;
+  private resumeSavedAtEl!: HTMLDivElement;
+  private resumeBtnEl!: HTMLButtonElement;
+  private resumeNewRunBtnEl!: HTMLButtonElement;
+  private confirmResumeModalEl!: HTMLDivElement;
+  private confirmResumeTitleEl!: HTMLHeadingElement;
+  private confirmResumeDescEl!: HTMLParagraphElement;
+  private confirmResumeOkBtnEl!: HTMLButtonElement;
+  private confirmResumeCancelBtnEl!: HTMLButtonElement;
+
   // Dynamic localized text nodes rebuilt on lang change
   private lobbyCoinsEl!: HTMLSpanElement;
   private lobbyKillsEl!: HTMLSpanElement;
@@ -262,6 +278,11 @@ export class AppUI {
         if (isBoss) {
           this.showToast(this.tr('notify.bossAlert', { wave: this.engine.wave }), 'warn');
         }
+      },
+      onCheckpoint: (snapshot) => {
+        this.save.activeRun = snapshot;
+        saveGame(this.save);
+        this.cloudSync.scheduleAutoSync(() => this.save, 3500);
       },
     });
 
@@ -436,6 +457,7 @@ export class AppUI {
     this.gameOverModalEl = this.buildGameOverModal();
     this.settingsModalEl = this.buildSettingsModal();
     this.conflictModalEl = this.buildConflictModal();
+    this.confirmResumeModalEl = this.buildConfirmResumeModal();
 
     this.shellEl.append(
       this.lobbyEl,
@@ -445,6 +467,7 @@ export class AppUI {
       this.gameOverModalEl,
       this.settingsModalEl,
       this.conflictModalEl,
+      this.confirmResumeModalEl,
     );
 
     for (const overlay of [
@@ -455,6 +478,7 @@ export class AppUI {
       this.gameOverModalEl,
       this.settingsModalEl,
       this.conflictModalEl,
+      this.confirmResumeModalEl,
     ]) {
       overlay.addEventListener('pointerdown', (e) => e.stopPropagation());
     }
@@ -517,6 +541,8 @@ export class AppUI {
     statsBar.append(coinsPill, killsPill, runsPill);
     hero.append(emblem, title, subtitle, statsBar);
 
+    this.resumeCardEl = this.buildResumeCard();
+
     const tierSection = el('div', 'lobby-tier-section');
     const tierLabel = el('div', 'section-label');
     tierLabel.dataset.i18n = 'lobby.tier';
@@ -529,6 +555,10 @@ export class AppUI {
     startBtn.dataset.i18n = 'lobby.start';
     startBtn.addEventListener('click', () => {
       this.audio.unlock();
+      if (this.save.activeRun) {
+        this.openConfirmSettleModal();
+        return;
+      }
       this.startBattle(this.save.selectedTier);
     });
 
@@ -552,8 +582,89 @@ export class AppUI {
     secRow.append(wsBtn, setBtn);
     actions.append(startBtn, secRow);
 
-    overlay.append(topBar, hero, tierSection, actions);
+    overlay.append(topBar, hero, this.resumeCardEl, tierSection, actions);
     return overlay;
+  }
+
+  private buildResumeCard(): HTMLDivElement {
+    const card = el('div', 'resume-card hidden');
+
+    const header = el('div', 'resume-header');
+    this.resumeTitleEl = el('div', 'resume-title');
+    this.resumeTitleEl.dataset.i18n = 'resume.title';
+    this.resumePerkBadgeEl = el('div', 'resume-perk-badge hidden');
+    this.resumePerkBadgeEl.dataset.i18n = 'resume.perkPending';
+    header.append(this.resumeTitleEl, this.resumePerkBadgeEl);
+
+    this.resumeSubtitleEl = el('div', 'resume-subtitle');
+    this.resumeSavedAtEl = el('div', 'resume-saved-at');
+
+    const actions = el('div', 'resume-actions');
+    this.resumeBtnEl = el('button', 'btn-primary-glow resume-btn');
+    this.resumeBtnEl.type = 'button';
+    this.resumeBtnEl.dataset.i18n = 'resume.button';
+    this.resumeBtnEl.addEventListener('click', () => {
+      this.resumeSavedRun();
+    });
+
+    this.resumeNewRunBtnEl = el('button', 'btn-secondary resume-new-btn');
+    this.resumeNewRunBtnEl.type = 'button';
+    this.resumeNewRunBtnEl.dataset.i18n = 'resume.newRun';
+    this.resumeNewRunBtnEl.addEventListener('click', () => {
+      this.audio.unlock();
+      this.openConfirmSettleModal();
+    });
+
+    actions.append(this.resumeBtnEl, this.resumeNewRunBtnEl);
+    card.append(header, this.resumeSubtitleEl, this.resumeSavedAtEl, actions);
+    return card;
+  }
+
+  private buildConfirmResumeModal(): HTMLDivElement {
+    const backdrop = el('div', 'modal-backdrop confirm-resume-modal hidden');
+    const card = el('div', 'modal-card');
+
+    const header = el('div', 'modal-header');
+    this.confirmResumeTitleEl = el('h2', 'modal-title');
+    this.confirmResumeTitleEl.dataset.i18n = 'resume.confirmTitle';
+    header.appendChild(this.confirmResumeTitleEl);
+
+    const body = el('div', 'modal-body');
+    this.confirmResumeDescEl = el('p', 'confirm-resume-desc');
+    body.appendChild(this.confirmResumeDescEl);
+
+    const footer = el('div', 'modal-footer');
+    this.confirmResumeOkBtnEl = el('button', 'btn-primary-glow');
+    this.confirmResumeOkBtnEl.type = 'button';
+    this.confirmResumeOkBtnEl.dataset.i18n = 'resume.confirmOk';
+    this.confirmResumeOkBtnEl.addEventListener('click', () => {
+      this.audio.unlock();
+      const snapshot = this.save.activeRun;
+      if (snapshot) {
+        const summary = settleActiveRunSnapshot(this.save, snapshot);
+        this.showToast(
+          this.tr('resume.settledToast', { coins: formatNum(summary.coinsEarned) }),
+          'gold',
+        );
+        this.rebuildLobby();
+        this.cloudSync.scheduleAutoSync(() => this.save);
+      }
+      this.confirmResumeModalEl.classList.add('hidden');
+      this.startBattle(this.save.selectedTier);
+    });
+
+    this.confirmResumeCancelBtnEl = el('button', 'btn-secondary');
+    this.confirmResumeCancelBtnEl.type = 'button';
+    this.confirmResumeCancelBtnEl.dataset.i18n = 'resume.confirmCancel';
+    this.confirmResumeCancelBtnEl.addEventListener('click', () => {
+      this.audio.unlock();
+      this.closeConfirmSettleModal();
+    });
+
+    footer.append(this.confirmResumeOkBtnEl, this.confirmResumeCancelBtnEl);
+    card.append(header, body, footer);
+    backdrop.appendChild(card);
+    return backdrop;
   }
 
   private buildWorkshopModal(): HTMLDivElement {
@@ -678,6 +789,14 @@ export class AppUI {
     resumeBtn.dataset.i18n = 'pause.resume';
     resumeBtn.addEventListener('click', () => this.resumeGame());
 
+    const saveLobbyBtn = el('button', 'btn-secondary pause-save-btn');
+    saveLobbyBtn.type = 'button';
+    saveLobbyBtn.dataset.i18n = 'pause.saveAndLobby';
+    saveLobbyBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.handleSaveAndReturnToLobby();
+    });
+
     const endBtn = el('button', 'btn-danger');
     endBtn.type = 'button';
     endBtn.dataset.i18n = 'pause.endRun';
@@ -688,7 +807,7 @@ export class AppUI {
       this.handleGameOver(summary);
     });
 
-    footer.append(resumeBtn, endBtn);
+    footer.append(resumeBtn, saveLobbyBtn, endBtn);
     card.append(header, body, footer);
     backdrop.appendChild(card);
     return backdrop;
@@ -1056,6 +1175,7 @@ export class AppUI {
 
     window.addEventListener('resize', this.handleWindowResize);
     window.addEventListener('orientationchange', this.handleWindowResize);
+    window.addEventListener('pagehide', this.handlePageHide);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
@@ -1064,7 +1184,18 @@ export class AppUI {
   };
 
   private handleVisibilityChange = (): void => {
+    if (document.hidden && this.engine.isRunning && !this.engine.isGameOver) {
+      this.engine.persistCheckpoint(this.save);
+      this.cloudSync.scheduleAutoSync(() => this.save, 500);
+    }
     this.lastFrameTime = performance.now();
+  };
+
+  private handlePageHide = (): void => {
+    if (this.engine.isRunning && !this.engine.isGameOver) {
+      this.engine.persistCheckpoint(this.save);
+      this.cloudSync.scheduleAutoSync(() => this.save, 500);
+    }
   };
 
   /* ------------------------------------------------------------------------ */
@@ -1107,6 +1238,9 @@ export class AppUI {
     }
     if (!this.gameOverModalEl.classList.contains('hidden') && this.engine.lastRunSummary) {
       this.renderGameOverContent(this.engine.lastRunSummary);
+    }
+    if (!this.confirmResumeModalEl.classList.contains('hidden')) {
+      this.renderConfirmSettleModal();
     }
     this.updateCloudUI(this.cloudSync.getState());
     this.syncUI();
@@ -1198,6 +1332,7 @@ export class AppUI {
     this.lobbyCoinsEl.textContent = formatNum(this.save.coins);
     this.lobbyKillsEl.textContent = formatNum(this.save.totalKills);
     this.lobbyRunsEl.textContent = formatNum(this.save.totalRuns);
+    this.renderResumeCard();
 
     this.tierListEl.innerHTML = '';
     for (const def of TIER_DEFS) {
@@ -1614,6 +1749,95 @@ export class AppUI {
   /*                          Screens & Modal Flows                           */
   /* ------------------------------------------------------------------------ */
 
+  private renderResumeCard(): void {
+    const activeRun = this.save.activeRun;
+    if (!activeRun) {
+      this.resumeCardEl.classList.add('hidden');
+      return;
+    }
+    const coins = Math.floor(Math.max(0, activeRun.rawCoinsEarned, activeRun.coinsEarned));
+    const ts = formatTimestamp(activeRun.savedAt, this.lang) ?? this.tr('cloud.never');
+    this.resumeCardEl.classList.remove('hidden');
+    this.resumeTitleEl.textContent = this.tr('resume.title');
+    this.resumeSubtitleEl.textContent = this.tr('resume.subtitle', {
+      tier: activeRun.tier,
+      wave: activeRun.wave,
+      coins: formatNum(coins),
+    });
+    this.resumePerkBadgeEl.textContent = this.tr('resume.perkPending');
+    this.resumePerkBadgeEl.classList.toggle('hidden', !activeRun.awaitingPerkChoice);
+    this.resumeSavedAtEl.textContent = this.tr('resume.savedAt', { time: ts });
+    this.resumeBtnEl.textContent = this.tr('resume.button');
+    this.resumeNewRunBtnEl.textContent = this.tr('resume.newRun');
+  }
+
+  private openConfirmSettleModal(): void {
+    if (!this.save.activeRun) return;
+    this.renderConfirmSettleModal();
+    this.confirmResumeModalEl.classList.remove('hidden');
+  }
+
+  private closeConfirmSettleModal(): void {
+    this.confirmResumeModalEl.classList.add('hidden');
+  }
+
+  private renderConfirmSettleModal(): void {
+    const activeRun = this.save.activeRun;
+    if (!activeRun) return;
+    const coins = Math.floor(Math.max(0, activeRun.rawCoinsEarned, activeRun.coinsEarned));
+    this.confirmResumeTitleEl.textContent = this.tr('resume.confirmTitle');
+    this.confirmResumeDescEl.textContent = this.tr('resume.confirmDesc', {
+      tier: activeRun.tier,
+      wave: activeRun.wave,
+      coins: formatNum(coins),
+    });
+    this.confirmResumeOkBtnEl.textContent = this.tr('resume.confirmOk');
+    this.confirmResumeCancelBtnEl.textContent = this.tr('resume.confirmCancel');
+  }
+
+  private resumeSavedRun(): void {
+    const snapshot = this.save.activeRun;
+    if (!snapshot) return;
+    this.audio.unlock();
+
+    this.screen = 'playing';
+    this.lobbyEl.classList.add('hidden');
+    this.confirmResumeModalEl.classList.add('hidden');
+    this.gameOverModalEl.classList.add('hidden');
+    this.pauseModalEl.classList.add('hidden');
+    this.perkModalEl.classList.add('hidden');
+    this.workshopModalEl.classList.add('hidden');
+    this.settingsModalEl.classList.add('hidden');
+    this.closeTurretSheet();
+
+    this.renderer.resize();
+    this.engine.resumeRun(snapshot, this.save);
+    this.rebuildUpgradeCards();
+    this.syncUI();
+
+    if (!this.engine.awaitingPerkChoice) {
+      this.pauseGame();
+    }
+
+    this.showToast(
+      this.tr('resume.resumedToast', {
+        tier: snapshot.tier,
+        wave: snapshot.wave,
+      }),
+    );
+  }
+
+  private handleSaveAndReturnToLobby(): void {
+    const snap = this.engine.persistCheckpoint(this.save);
+    const wave = snap?.wave ?? this.engine.wave;
+    this.engine.returnToLobbyWithoutEnding();
+    this.pauseModalEl.classList.add('hidden');
+    this.closeTurretSheet();
+    this.showLobby();
+    this.showToast(this.tr('resume.savedToast', { wave }), 'gold');
+    this.cloudSync.scheduleAutoSync(() => this.save, 1000);
+  }
+
   private showLobby(): void {
     this.screen = 'lobby';
     this.closeTurretSheet();
@@ -1622,6 +1846,7 @@ export class AppUI {
     this.gameOverModalEl.classList.add('hidden');
     this.workshopModalEl.classList.add('hidden');
     this.settingsModalEl.classList.add('hidden');
+    this.confirmResumeModalEl.classList.add('hidden');
     this.rebuildLobby();
     this.lobbyEl.classList.remove('hidden');
     this.renderer.resize();
@@ -1630,6 +1855,7 @@ export class AppUI {
   private startBattle(tier: number): void {
     this.screen = 'playing';
     this.lobbyEl.classList.add('hidden');
+    this.confirmResumeModalEl.classList.add('hidden');
     this.gameOverModalEl.classList.add('hidden');
     this.pauseModalEl.classList.add('hidden');
     this.perkModalEl.classList.add('hidden');
@@ -1928,12 +2154,28 @@ export class AppUI {
 
   private applySyncedSave(remote: SaveData): void {
     const prevLang = this.save.settings.lang;
+    const runningCheckpoint =
+      this.screen === 'playing' && this.engine.isRunning && !this.engine.isGameOver
+        ? this.engine.createCheckpoint()
+        : null;
+    const shouldExitActiveBattle =
+      runningCheckpoint !== null &&
+      !activeRunMatches(runningCheckpoint, remote.activeRun ?? null);
+
     this.save = remote;
     // Keep engine's commit target synced without mutating active in-run battle stats.
     this.engine.setActiveSave(remote);
+    this.closeConfirmSettleModal();
     this.exportInputEl.value = '';
     this.audio.updateSettings(remote.settings);
     this.syncSettingsControls();
+
+    if (shouldExitActiveBattle) {
+      this.pausedByConflict = false;
+      this.engine.returnToLobbyWithoutEnding();
+      this.showLobby();
+    }
+
     if (remote.settings.lang !== prevLang) {
       this.refreshLanguageUI();
     } else {
@@ -2067,12 +2309,20 @@ export class AppUI {
     const formattedTime = formatTimestamp(data.updatedAt, this.lang) ?? this.tr('cloud.never');
     const timeEl = el('div', 'conflict-card-time', this.tr('cloud.updatedAt', { time: formattedTime }));
 
+    const activeRunVal = data.activeRun
+      ? this.tr('cloud.activeRunValue', {
+          tier: data.activeRun.tier,
+          wave: data.activeRun.wave,
+        })
+      : this.tr('cloud.activeRunNone');
+
     const stats = el('div', 'conflict-stats');
     stats.append(
       this.buildConflictStatRow(this.tr('cloud.coins'), `◈ ${formatNum(data.coins)}`, true),
       this.buildConflictStatRow(this.tr('cloud.tier'), `T${data.unlockedTier}`),
       this.buildConflictStatRow(this.tr('cloud.workshopLv'), String(sumWorkshopLevels(data))),
       this.buildConflictStatRow(this.tr('cloud.kills'), formatNum(data.totalKills)),
+      this.buildConflictStatRow(this.tr('cloud.activeRunLabel'), activeRunVal, Boolean(data.activeRun)),
     );
 
     card.append(head, timeEl, stats);
@@ -2393,6 +2643,7 @@ export class AppUI {
     this.cloudSync.cancelAutoSync();
     window.removeEventListener('resize', this.handleWindowResize);
     window.removeEventListener('orientationchange', this.handleWindowResize);
+    window.removeEventListener('pagehide', this.handlePageHide);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
   }
 }

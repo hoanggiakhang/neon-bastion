@@ -56,7 +56,23 @@ const DICT: Record<Language, Record<string, string>> = {
     'pause.resume': 'TIẾP TỤC',
     'pause.restart': 'CHƠI LẠI',
     'pause.endRun': 'KẾT THÚC TRẬN',
+    'pause.saveAndLobby': 'Lưu & Về sảnh',
     'pause.lobby': 'VỀ SẢNH',
+
+    // Mid-Run Resume
+    'resume.title': 'TIẾP TỤC TRẬN',
+    'resume.subtitle': 'T{tier} • Wave {wave} • +{coins} ◈',
+    'resume.savedAt': 'Đã lưu: {time}',
+    'resume.button': 'TIẾP TỤC',
+    'resume.newRun': 'Trận mới',
+    'resume.perkPending': 'Đang chờ chọn Thẻ đột biến!',
+    'resume.confirmTitle': 'BẮT ĐẦU TRẬN MỚI?',
+    'resume.confirmDesc': 'Trận T{tier} • Wave {wave} đang lưu dở sẽ được chốt điểm và cộng +{coins} ◈ Coins trước khi bắt đầu trận mới.',
+    'resume.confirmOk': 'Chốt điểm & Chơi mới',
+    'resume.confirmCancel': 'Quay lại',
+    'resume.settledToast': 'Đã chốt trận dở: +{coins} ◈ Coins',
+    'resume.resumedToast': 'Đã khôi phục T{tier} • Wave {wave}',
+    'resume.savedToast': 'Đã lưu trận tại đầu Wave {wave}',
 
     'gameover.title': 'PHÁO ĐÀI THẤT THỦ',
     'gameover.victoryTitle': 'MỞ KHÓA CẤP MỚI!',
@@ -193,6 +209,9 @@ const DICT: Record<Language, Record<string, string>> = {
     'cloud.signedOutToast': 'Đã đăng xuất khỏi Google Drive.',
     'cloud.conflictToast': 'Phát hiện xung đột bản lưu — vui lòng chọn bản muốn giữ.',
     'cloud.gisLoadError': 'Không thể tải Google Identity Services. Kiểm tra kết nối mạng.',
+    'cloud.activeRunLabel': 'Trận dở',
+    'cloud.activeRunNone': 'Không có',
+    'cloud.activeRunValue': 'T{tier} • W{wave}',
   },
   en: {
     'app.title': 'NEON BASTION',
@@ -249,7 +268,23 @@ const DICT: Record<Language, Record<string, string>> = {
     'pause.resume': 'RESUME',
     'pause.restart': 'RESTART',
     'pause.endRun': 'END RUN',
+    'pause.saveAndLobby': 'Save & Return to Lobby',
     'pause.lobby': 'LOBBY',
+
+    // Mid-Run Resume
+    'resume.title': 'RESUME RUN',
+    'resume.subtitle': 'T{tier} • Wave {wave} • +{coins} ◈',
+    'resume.savedAt': 'Saved: {time}',
+    'resume.button': 'RESUME',
+    'resume.newRun': 'New Run',
+    'resume.perkPending': 'Perk Draft waiting!',
+    'resume.confirmTitle': 'START NEW RUN?',
+    'resume.confirmDesc': 'Your saved T{tier} • Wave {wave} run will be settled and award +{coins} ◈ Coins before starting a new run.',
+    'resume.confirmOk': 'Settle & Start New',
+    'resume.confirmCancel': 'Cancel',
+    'resume.settledToast': 'Saved run settled: +{coins} ◈ Coins',
+    'resume.resumedToast': 'Resumed T{tier} • Wave {wave}',
+    'resume.savedToast': 'Saved run at Wave {wave} start',
 
     'gameover.title': 'FORTRESS BREACHED',
     'gameover.victoryTitle': 'NEW TIER UNLOCKED!',
@@ -386,6 +421,9 @@ const DICT: Record<Language, Record<string, string>> = {
     'cloud.signedOutToast': 'Signed out of Google Drive.',
     'cloud.conflictToast': 'Save conflict detected — please choose which version to keep.',
     'cloud.gisLoadError': 'Could not load Google Identity Services. Check your connection.',
+    'cloud.activeRunLabel': 'Saved Run',
+    'cloud.activeRunNone': 'None',
+    'cloud.activeRunValue': 'T{tier} • W{wave}',
   },
 };
 

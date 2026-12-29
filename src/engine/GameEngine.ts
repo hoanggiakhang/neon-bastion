@@ -25,6 +25,7 @@ import {
 import { formatNum } from '../i18n';
 import { saveGame } from '../save';
 import type {
+  ActiveRunSnapshot,
   BuyMultiplier,
   ComputedFortressStats,
   EnemyEntity,
@@ -40,6 +41,7 @@ import type {
   ProjectileEntity,
   RunSummary,
   SaveData,
+  SavedSkillState,
   ShockwaveVisual,
   SkillRuntime,
   SkillType,
@@ -64,6 +66,7 @@ export interface GameEngineHooks {
   onGameOver?: (summary: RunSummary) => void;
   onTierUnlocked?: (newTier: number) => void;
   onWaveStart?: (wave: number, isBoss: boolean) => void;
+  onCheckpoint?: (snapshot: ActiveRunSnapshot) => void;
 }
 
 const MAX_PARTICLES = 180;
@@ -123,10 +126,12 @@ export class GameEngine {
   public onGameOver?: (summary: RunSummary) => void;
   public onTierUnlocked?: (newTier: number) => void;
   public onWaveStart?: (wave: number, isBoss: boolean) => void;
+  public onCheckpoint?: (snapshot: ActiveRunSnapshot) => void;
   public audio?: AudioManager;
 
   private workshopSnapshot: Record<WorkshopUpgradeKey, number>;
   private activeSave: SaveData | null = null;
+  private lastWaveCheckpoint: ActiveRunSnapshot | null = null;
   private rawCoinsEarned = 0;
   private nextEntityId = 1;
   private fireCooldown = 0;
@@ -147,6 +152,7 @@ export class GameEngine {
       this.onGameOver = hooks.onGameOver;
       this.onTierUnlocked = hooks.onTierUnlocked;
       this.onWaveStart = hooks.onWaveStart;
+      this.onCheckpoint = hooks.onCheckpoint;
     }
 
     this.upgradeLevels = this.createEmptyInRunLevels();
@@ -357,6 +363,7 @@ export class GameEngine {
     this.tierUnlockNotified = false;
     this.unlockedTierDuringRun = false;
     this.runCommitted = false;
+    this.lastWaveCheckpoint = null;
 
     this.wave = 1;
     this.waveBannerTimer = 0;
@@ -368,6 +375,238 @@ export class GameEngine {
     this.isRunning = true;
 
     this.beginWave(1);
+  }
+
+  private cloneSnapshot(snapshot: ActiveRunSnapshot): ActiveRunSnapshot {
+    const skills = {} as Record<SkillType, SavedSkillState>;
+    for (const type of SKILL_ORDER) {
+      const s = snapshot.skills[type];
+      skills[type] = {
+        cooldownRemaining: s?.cooldownRemaining ?? 0,
+        activeRemaining: s?.activeRemaining ?? 0,
+      };
+    }
+
+    return {
+      ...snapshot,
+      upgradeLevels: { ...snapshot.upgradeLevels },
+      workshopSnapshot: { ...snapshot.workshopSnapshot },
+      perkStacks: { ...snapshot.perkStacks },
+      perkChoiceIds: [...snapshot.perkChoiceIds],
+      slots: snapshot.slots.map((slot) => ({ ...slot })),
+      skills,
+    };
+  }
+
+  private captureCheckpointSnapshot(waveOverride?: number): ActiveRunSnapshot {
+    const skills = {} as Record<SkillType, SavedSkillState>;
+    for (const type of SKILL_ORDER) {
+      const rt = this.skills[type];
+      skills[type] = {
+        cooldownRemaining: rt.cooldownRemaining,
+        activeRemaining: rt.activeRemaining,
+      };
+    }
+
+    const perkStacks: Partial<Record<PerkId, number>> = {};
+    for (const [k, v] of Object.entries(this.perkStacks)) {
+      if (typeof v === 'number' && v > 0) {
+        perkStacks[k as PerkId] = v;
+      }
+    }
+
+    return {
+      tier: this.tier,
+      wave: waveOverride ?? this.wave,
+      runTime: this.runTime,
+      gameSpeed: this.gameSpeed,
+      hp: this.hp,
+      cash: this.cash,
+      totalCashEarned: this.totalCashEarned,
+      coinsEarned: this.coinsEarned,
+      rawCoinsEarned: this.rawCoinsEarned,
+      kills: this.kills,
+      bossKills: this.bossKills,
+      upgradeLevels: { ...this.upgradeLevels },
+      workshopSnapshot: { ...this.workshopSnapshot },
+      perkStacks,
+      awaitingPerkChoice: this.awaitingPerkChoice,
+      perkChoiceIds: this.perkChoices.map((p) => p.id),
+      slots: this.slots.map((slot) => ({
+        turretType: slot.turretType,
+        level: slot.level,
+        totalInvested: slot.totalInvested,
+      })),
+      skills,
+      tierUnlockNotified: this.tierUnlockNotified,
+      unlockedTierDuringRun: this.unlockedTierDuringRun,
+      savedAt: Date.now(),
+    };
+  }
+
+  private recordCheckpoint(waveOverride?: number): ActiveRunSnapshot {
+    const snapshot = this.captureCheckpointSnapshot(waveOverride);
+    this.lastWaveCheckpoint = this.cloneSnapshot(snapshot);
+    this.onCheckpoint?.(this.cloneSnapshot(snapshot));
+    return snapshot;
+  }
+
+  public createCheckpoint(): ActiveRunSnapshot | null {
+    if (!this.isRunning || this.isGameOver || !this.lastWaveCheckpoint) return null;
+    return this.cloneSnapshot(this.lastWaveCheckpoint);
+  }
+
+  public persistCheckpoint(targetSave?: SaveData): ActiveRunSnapshot | null {
+    const snapshot = this.createCheckpoint();
+    if (!snapshot) return null;
+    const save = targetSave ?? this.activeSave;
+    if (save) {
+      save.activeRun = this.cloneSnapshot(snapshot);
+      saveGame(save);
+    }
+    return snapshot;
+  }
+
+  public resumeRun(snapshot: ActiveRunSnapshot, save: SaveData): void {
+    this.activeSave = save;
+    this.tier = Math.max(1, Math.min(TIER_DEFS.length, Math.floor(snapshot.tier)));
+    this.wave = Math.max(1, Math.floor(snapshot.wave));
+    this.runTime = snapshot.runTime;
+    this.gameSpeed = snapshot.gameSpeed;
+    this.cash = snapshot.cash;
+    this.totalCashEarned = snapshot.totalCashEarned;
+    this.rawCoinsEarned = Math.max(snapshot.coinsEarned, snapshot.rawCoinsEarned);
+    this.coinsEarned = Math.floor(this.rawCoinsEarned);
+    this.kills = snapshot.kills;
+    this.bossKills = snapshot.bossKills;
+
+    this.upgradeLevels = this.createEmptyInRunLevels();
+    for (const def of IN_RUN_UPGRADES) {
+      this.upgradeLevels[def.key] = Math.max(
+        0,
+        Math.min(def.maxLevel, Math.floor(snapshot.upgradeLevels[def.key] ?? 0)),
+      );
+    }
+
+    this.workshopSnapshot = this.createEmptyWorkshopLevels();
+    for (const def of WORKSHOP_UPGRADES) {
+      this.workshopSnapshot[def.key] = Math.max(
+        0,
+        Math.min(def.maxLevel, Math.floor(snapshot.workshopSnapshot[def.key] ?? 0)),
+      );
+    }
+
+    this.perkStacks = {};
+    for (const [id, count] of Object.entries(snapshot.perkStacks)) {
+      if (
+        Object.prototype.hasOwnProperty.call(PERK_MAP, id) &&
+        typeof count === 'number' &&
+        count > 0
+      ) {
+        this.perkStacks[id as PerkId] = Math.min(PERK_MAP[id].maxStacks, Math.floor(count));
+      }
+    }
+
+    this.tierUnlockNotified = snapshot.tierUnlockNotified;
+    this.unlockedTierDuringRun = snapshot.unlockedTierDuringRun;
+    this.isRunning = true;
+    this.isGameOver = false;
+    this.runCommitted = false;
+    this.lastRunSummary = null;
+    this.focusEnemyId = null;
+
+    this.waveBannerTimer = 0;
+    this.bossAlertTimer = 0;
+    this.wavePauseTimer = 0;
+    this.spawnQueue = [];
+    this.spawnTimer = 0;
+    this.fireCooldown = 0;
+    this.beamTextCooldown = 0;
+    this.beamAngle = 0;
+    this.fortressRotation = 0;
+
+    this.enemies = [];
+    this.projectiles = [];
+    this.lasers = [];
+    this.lightnings = [];
+    this.shockwaves = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.orbHitCooldowns.clear();
+
+    this.slots = this.createSlots();
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const savedSlot = snapshot.slots[i];
+      if (
+        savedSlot &&
+        savedSlot.turretType !== null &&
+        Object.prototype.hasOwnProperty.call(TURRET_DEFS, savedSlot.turretType) &&
+        savedSlot.level > 0
+      ) {
+        const maxLevel = TURRET_DEFS[savedSlot.turretType].levels.length;
+        this.slots[i].turretType = savedSlot.turretType;
+        this.slots[i].level = Math.min(maxLevel, Math.floor(savedSlot.level));
+        this.slots[i].totalInvested = savedSlot.totalInvested;
+        this.slots[i].cooldown = 0;
+        this.slots[i].targetId = null;
+        this.slots[i].lockDuration = 0;
+      }
+    }
+
+    this.fortressStats = this.computeFortressStats();
+    this.maxHp = this.fortressStats.maxHp;
+    this.hp = Math.max(1, Math.min(this.maxHp, snapshot.hp));
+    this.orbAngles = [];
+    this.syncOrbAngles();
+
+    this.skills = this.createInitialSkills();
+    this.refreshSkillCooldownCaps();
+    for (const type of SKILL_ORDER) {
+      const savedSkill = snapshot.skills[type];
+      if (savedSkill) {
+        const rt = this.skills[type];
+        rt.cooldownRemaining = Math.max(0, Math.min(rt.maxCooldown, savedSkill.cooldownRemaining));
+        rt.activeRemaining = Math.max(0, Math.min(rt.duration, savedSkill.activeRemaining));
+      }
+    }
+
+    const restoredPerks = snapshot.perkChoiceIds
+      .filter((id) => Object.prototype.hasOwnProperty.call(PERK_MAP, id))
+      .map((id) => PERK_MAP[id]);
+
+    if (snapshot.awaitingPerkChoice && restoredPerks.length > 0) {
+      this.perkChoices = restoredPerks;
+      this.awaitingPerkChoice = true;
+      this.isPaused = false;
+      this.lastWaveCheckpoint = this.cloneSnapshot(snapshot);
+      this.onPerkDraft?.();
+    } else {
+      this.awaitingPerkChoice = false;
+      this.perkChoices = [];
+      this.isPaused = true;
+      this.beginWave(this.wave, { skipCheckpoint: true });
+      this.lastWaveCheckpoint = {
+        ...this.cloneSnapshot(snapshot),
+        tierUnlockNotified: this.tierUnlockNotified,
+        unlockedTierDuringRun: this.unlockedTierDuringRun,
+      };
+    }
+  }
+
+  public returnToLobbyWithoutEnding(): void {
+    this.isRunning = false;
+    this.isPaused = false;
+    this.awaitingPerkChoice = false;
+    this.focusEnemyId = null;
+    this.spawnQueue = [];
+    this.enemies = [];
+    this.projectiles = [];
+    this.lasers = [];
+    this.lightnings = [];
+    this.shockwaves = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.orbHitCooldowns.clear();
   }
 
   /**
@@ -763,7 +1002,7 @@ export class GameEngine {
     }
   }
 
-  private beginWave(waveNum: number): void {
+  private beginWave(waveNum: number, options?: { skipCheckpoint?: boolean }): void {
     const isBossWave = waveNum % BOSS_WAVE_INTERVAL === 0;
     const count = Math.min(48, Math.round(6 + waveNum * 2.1));
     const unlockedPool = (Object.keys(ENEMY_DEFS) as EnemyType[]).filter(
@@ -807,6 +1046,10 @@ export class GameEngine {
     }
 
     this.onWaveStart?.(waveNum, isBossWave);
+
+    if (!options?.skipCheckpoint && this.isRunning && !this.isGameOver && !this.awaitingPerkChoice) {
+      this.recordCheckpoint(waveNum);
+    }
   }
 
   private pickWeightedEnemy(pool: EnemyType[], waveNum: number): EnemyType {
@@ -945,6 +1188,7 @@ export class GameEngine {
 
     this.perkChoices = picked;
     this.awaitingPerkChoice = true;
+    this.recordCheckpoint();
     this.onPerkDraft?.();
   }
 
@@ -1532,6 +1776,7 @@ export class GameEngine {
         const summary = this.finishRun(this.activeSave);
         this.onGameOver?.(summary);
       } else {
+        this.lastWaveCheckpoint = null;
         const fallbackSummary: RunSummary = {
           tier: this.tier,
           waveReached: this.wave,
@@ -1783,6 +2028,7 @@ export class GameEngine {
     this.isGameOver = true;
     this.awaitingPerkChoice = false;
     this.runCommitted = true;
+    this.lastWaveCheckpoint = null;
 
     const finalCoins = Math.floor(this.rawCoinsEarned);
     this.coinsEarned = finalCoins;
@@ -1794,19 +2040,20 @@ export class GameEngine {
     }
 
     const prevUnlocked = save.unlockedTier;
-    let unlockedNextTier = this.unlockedTierDuringRun;
-    if (
-      this.wave >= TIER_UNLOCK_WAVE &&
-      this.tier < TIER_DEFS.length &&
-      save.unlockedTier <= this.tier
-    ) {
-      save.unlockedTier = this.tier + 1;
-      unlockedNextTier = unlockedNextTier || save.unlockedTier > prevUnlocked;
+    let unlockedNextTier = false;
+    if (this.tier < TIER_DEFS.length && this.wave >= TIER_UNLOCK_WAVE) {
+      if (save.unlockedTier <= this.tier) {
+        save.unlockedTier = this.tier + 1;
+        unlockedNextTier = save.unlockedTier > prevUnlocked;
+      } else if (this.unlockedTierDuringRun && save.unlockedTier === this.tier + 1) {
+        unlockedNextTier = true;
+      }
     }
 
     save.coins += finalCoins;
     save.totalKills += this.kills;
     save.totalRuns += 1;
+    save.activeRun = null;
     saveGame(save);
 
     const summary: RunSummary = {

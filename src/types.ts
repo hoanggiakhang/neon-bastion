@@ -359,6 +359,41 @@ export interface UserSettings {
   haptics: boolean;
 }
 
+export interface SavedTurretSlot {
+  turretType: TurretType | null;
+  level: number;
+  totalInvested: number;
+}
+
+export interface SavedSkillState {
+  cooldownRemaining: number;
+  activeRemaining: number;
+}
+
+export interface ActiveRunSnapshot {
+  tier: number;
+  wave: number;
+  runTime: number;
+  gameSpeed: GameSpeed;
+  hp: number;
+  cash: number;
+  totalCashEarned: number;
+  coinsEarned: number;
+  rawCoinsEarned: number;
+  kills: number;
+  bossKills: number;
+  upgradeLevels: Record<InRunUpgradeKey, number>;
+  workshopSnapshot: Record<WorkshopUpgradeKey, number>;
+  perkStacks: Partial<Record<PerkId, number>>;
+  awaitingPerkChoice: boolean;
+  perkChoiceIds: PerkId[];
+  slots: SavedTurretSlot[];
+  skills: Record<SkillType, SavedSkillState>;
+  tierUnlockNotified: boolean;
+  unlockedTierDuringRun: boolean;
+  savedAt: number;
+}
+
 export interface SaveData {
   version: number;
   /** Unix epoch ms of the last modification (0 for brand-new or legacy saves). */
@@ -371,6 +406,7 @@ export interface SaveData {
   totalRuns: number;
   workshopLevels: Record<WorkshopUpgradeKey, number>;
   settings: UserSettings;
+  activeRun?: ActiveRunSnapshot | null;
 }
 
 /* -------------------------------------------------------------------------- */

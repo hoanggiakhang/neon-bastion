@@ -1,5 +1,30 @@
-import { TIER_DEFS, WORKSHOP_UPGRADE_MAP, WORKSHOP_UPGRADES } from './data/config';
-import type { Language, SaveData, SyncDecision, WorkshopUpgradeKey } from './types';
+import {
+  IN_RUN_UPGRADES,
+  PERK_MAP,
+  SKILL_DEFS,
+  SKILL_ORDER,
+  TIER_DEFS,
+  TIER_UNLOCK_WAVE,
+  TURRET_DEFS,
+  TURRET_SLOT_COUNT,
+  WORKSHOP_UPGRADE_MAP,
+  WORKSHOP_UPGRADES,
+} from './data/config';
+import type {
+  ActiveRunSnapshot,
+  GameSpeed,
+  InRunUpgradeKey,
+  Language,
+  PerkId,
+  RunSummary,
+  SaveData,
+  SavedSkillState,
+  SavedTurretSlot,
+  SkillType,
+  SyncDecision,
+  TurretType,
+  WorkshopUpgradeKey,
+} from './types';
 
 export const SAVE_KEY = 'neon_bastion_save_v1';
 export const CLOUD_META_KEY = 'neon_bastion_cloud_meta_v1';
@@ -31,7 +56,16 @@ export function createDefaultSave(): SaveData {
       sound: true,
       haptics: true,
     },
+    activeRun: null,
   };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isNonNegFinite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
@@ -42,6 +76,163 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 function clampNonNegNumber(value: unknown, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
   return value;
+}
+
+function defaultInRunLevels(): Record<InRunUpgradeKey, number> {
+  const levels = {} as Record<InRunUpgradeKey, number>;
+  for (const def of IN_RUN_UPGRADES) {
+    levels[def.key] = 0;
+  }
+  return levels;
+}
+
+export function sanitizeActiveRun(raw: unknown): ActiveRunSnapshot | null {
+  if (!isPlainObject(raw)) return null;
+
+  if (typeof raw.tier !== 'number' || !Number.isFinite(raw.tier)) return null;
+  const tier = Math.floor(raw.tier);
+  if (tier < 1 || tier > MAX_TIER) return null;
+
+  if (typeof raw.wave !== 'number' || !Number.isFinite(raw.wave)) return null;
+  const rawWave = Math.floor(raw.wave);
+  if (rawWave < 1) return null;
+  const wave = Math.min(100_000, rawWave);
+
+  if (
+    !isNonNegFinite(raw.runTime) ||
+    !isNonNegFinite(raw.hp) ||
+    !isNonNegFinite(raw.cash) ||
+    !isNonNegFinite(raw.totalCashEarned) ||
+    !isNonNegFinite(raw.coinsEarned) ||
+    !isNonNegFinite(raw.rawCoinsEarned) ||
+    !isNonNegFinite(raw.kills) ||
+    !isNonNegFinite(raw.bossKills) ||
+    !isNonNegFinite(raw.savedAt)
+  ) {
+    return null;
+  }
+
+  const gameSpeed: GameSpeed =
+    raw.gameSpeed === 1 || raw.gameSpeed === 2 || raw.gameSpeed === 3 ? raw.gameSpeed : 1;
+
+  const coinsEarned = Math.floor(raw.coinsEarned);
+  const rawCoinsEarned = Math.max(coinsEarned, raw.rawCoinsEarned);
+  const kills = Math.floor(raw.kills);
+  const bossKills = Math.floor(raw.bossKills);
+  const savedAt = Math.round(raw.savedAt);
+
+  if (!isPlainObject(raw.upgradeLevels)) return null;
+  const upgradeLevels = defaultInRunLevels();
+  for (const def of IN_RUN_UPGRADES) {
+    upgradeLevels[def.key] = clampInt(raw.upgradeLevels[def.key], 0, def.maxLevel, 0);
+  }
+
+  if (!isPlainObject(raw.workshopSnapshot)) return null;
+  const workshopSnapshot = defaultWorkshopLevels();
+  for (const def of WORKSHOP_UPGRADES) {
+    workshopSnapshot[def.key] = clampInt(raw.workshopSnapshot[def.key], 0, def.maxLevel, 0);
+  }
+
+  const perkStacks: Partial<Record<PerkId, number>> = {};
+  if (raw.perkStacks !== undefined) {
+    if (!isPlainObject(raw.perkStacks)) return null;
+    for (const [k, v] of Object.entries(raw.perkStacks)) {
+      if (Object.prototype.hasOwnProperty.call(PERK_MAP, k)) {
+        const def = PERK_MAP[k];
+        const stacks = clampInt(v, 0, def.maxStacks, 0);
+        if (stacks > 0) perkStacks[def.id] = stacks;
+      }
+    }
+  }
+
+  if (!Array.isArray(raw.perkChoiceIds)) return null;
+  const perkChoiceIds: PerkId[] = [];
+  for (const id of raw.perkChoiceIds) {
+    if (
+      typeof id === 'string' &&
+      Object.prototype.hasOwnProperty.call(PERK_MAP, id) &&
+      !perkChoiceIds.includes(id as PerkId)
+    ) {
+      perkChoiceIds.push(id as PerkId);
+      if (perkChoiceIds.length >= 3) break;
+    }
+  }
+  const awaitingPerkChoice =
+    typeof raw.awaitingPerkChoice === 'boolean' && raw.awaitingPerkChoice && perkChoiceIds.length > 0;
+
+  if (!Array.isArray(raw.slots) || raw.slots.length !== TURRET_SLOT_COUNT) return null;
+  const slots: SavedTurretSlot[] = [];
+  for (const entry of raw.slots) {
+    if (!isPlainObject(entry)) return null;
+    if (entry.turretType === null) {
+      slots.push({ turretType: null, level: 0, totalInvested: 0 });
+      continue;
+    }
+    if (
+      typeof entry.turretType !== 'string' ||
+      !Object.prototype.hasOwnProperty.call(TURRET_DEFS, entry.turretType)
+    ) {
+      return null;
+    }
+    const turretType = entry.turretType as TurretType;
+    const maxLevel = TURRET_DEFS[turretType].levels.length;
+    const level = clampInt(entry.level, 0, maxLevel, 0);
+    if (level === 0) {
+      slots.push({ turretType: null, level: 0, totalInvested: 0 });
+    } else {
+      const totalInvested = Math.floor(
+        clampNonNegNumber(entry.totalInvested, TURRET_DEFS[turretType].levels[0].cost),
+      );
+      slots.push({ turretType, level, totalInvested });
+    }
+  }
+
+  if (!isPlainObject(raw.skills)) return null;
+  const skills = {} as Record<SkillType, SavedSkillState>;
+  for (const type of SKILL_ORDER) {
+    const rawSkill = raw.skills[type];
+    const def = SKILL_DEFS[type];
+    if (isPlainObject(rawSkill)) {
+      skills[type] = {
+        cooldownRemaining: Math.min(def.cooldown, clampNonNegNumber(rawSkill.cooldownRemaining, 0)),
+        activeRemaining: Math.min(def.duration, clampNonNegNumber(rawSkill.activeRemaining, 0)),
+      };
+    } else {
+      skills[type] = { cooldownRemaining: 0, activeRemaining: 0 };
+    }
+  }
+
+  const tierUnlockNotified =
+    typeof raw.tierUnlockNotified === 'boolean' ? raw.tierUnlockNotified : false;
+  const unlockedTierDuringRun =
+    typeof raw.unlockedTierDuringRun === 'boolean' &&
+    raw.unlockedTierDuringRun &&
+    tier < MAX_TIER &&
+    wave >= TIER_UNLOCK_WAVE;
+
+  return {
+    tier,
+    wave,
+    runTime: raw.runTime,
+    gameSpeed,
+    hp: raw.hp,
+    cash: raw.cash,
+    totalCashEarned: raw.totalCashEarned,
+    coinsEarned,
+    rawCoinsEarned,
+    kills,
+    bossKills,
+    upgradeLevels,
+    workshopSnapshot,
+    perkStacks,
+    awaitingPerkChoice,
+    perkChoiceIds: awaitingPerkChoice ? perkChoiceIds : [],
+    slots,
+    skills,
+    tierUnlockNotified,
+    unlockedTierDuringRun,
+    savedAt,
+  };
 }
 
 export function sanitizeSave(raw: unknown): SaveData | null {
@@ -86,6 +277,8 @@ export function sanitizeSave(raw: unknown): SaveData | null {
   const sound = typeof rawSettings.sound === 'boolean' ? rawSettings.sound : base.settings.sound;
   const haptics = typeof rawSettings.haptics === 'boolean' ? rawSettings.haptics : base.settings.haptics;
 
+  const activeRun = sanitizeActiveRun(obj.activeRun);
+
   return {
     version: SAVE_VERSION,
     updatedAt,
@@ -97,6 +290,7 @@ export function sanitizeSave(raw: unknown): SaveData | null {
     totalRuns,
     workshopLevels,
     settings: { lang, sound, haptics },
+    activeRun,
   };
 }
 
@@ -224,17 +418,22 @@ export function computeSaveProgressScore(save: SaveData): number {
       workshopSum += lv;
     }
   }
+  const activeRunScore = save.activeRun
+    ? Math.min(save.activeRun.wave * 10 + save.activeRun.coinsEarned * 0.05, 5000)
+    : 0;
   return (
     save.unlockedTier * 10000 +
     bestWaveSum * 100 +
     workshopSum * 50 +
     save.totalRuns * 10 +
     Math.min(save.totalKills, 100000) * 0.1 +
-    Math.min(save.coins, 1000000) * 0.01
+    Math.min(save.coins, 1000000) * 0.01 +
+    activeRunScore
   );
 }
 
 export function hasMeaningfulProgress(save: SaveData): boolean {
+  if (save.activeRun != null) return true;
   if (save.coins > 0 || save.unlockedTier > 1 || save.totalRuns > 0 || save.totalKills > 0) {
     return true;
   }
@@ -268,6 +467,34 @@ function coreProgressMatches(a: SaveData, b: SaveData): boolean {
       return false;
     }
   }
+  if (!activeRunMatches(a.activeRun ?? null, b.activeRun ?? null)) {
+    return false;
+  }
+  return true;
+}
+
+export function activeRunMatches(
+  a: ActiveRunSnapshot | null,
+  b: ActiveRunSnapshot | null,
+): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  if (
+    a.tier !== b.tier ||
+    a.wave !== b.wave ||
+    a.savedAt !== b.savedAt ||
+    a.coinsEarned !== b.coinsEarned ||
+    a.awaitingPerkChoice !== b.awaitingPerkChoice ||
+    a.kills !== b.kills ||
+    a.cash !== b.cash ||
+    a.hp !== b.hp ||
+    a.perkChoiceIds.length !== b.perkChoiceIds.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.perkChoiceIds.length; i += 1) {
+    if (a.perkChoiceIds[i] !== b.perkChoiceIds[i]) return false;
+  }
   return true;
 }
 
@@ -277,7 +504,8 @@ function savesContentMatches(a: SaveData, b: SaveData): boolean {
     a.selectedTier === b.selectedTier &&
     a.settings.lang === b.settings.lang &&
     a.settings.sound === b.settings.sound &&
-    a.settings.haptics === b.settings.haptics
+    a.settings.haptics === b.settings.haptics &&
+    activeRunMatches(a.activeRun ?? null, b.activeRun ?? null)
   );
 }
 
@@ -344,10 +572,11 @@ export function decideSyncAction(
     }
 
     // Without a prior sync baseline, two meaningfully divergent saves updated within 10 minutes warrant user choice.
+    const activeRunsDiverge = !activeRunMatches(local.activeRun ?? null, remote.activeRun ?? null);
     if (
       (knownLastSync === null || knownLastSync <= 0) &&
       Math.abs(local.updatedAt - remote.updatedAt) <= 10 * 60 * 1000 &&
-      Math.abs(localScore - remoteScore) >= 100
+      (Math.abs(localScore - remoteScore) >= 100 || activeRunsDiverge)
     ) {
       return { action: 'conflict', reason: 'both_progressed' };
     }
@@ -413,4 +642,47 @@ export function purchaseWorkshopUpgrade(save: SaveData, key: WorkshopUpgradeKey)
   save.workshopLevels[key] = current + 1;
   saveGame(save);
   return true;
+}
+
+export function settleActiveRunSnapshot(save: SaveData, snapshot: ActiveRunSnapshot): RunSummary {
+  const tier = Math.max(1, Math.min(MAX_TIER, Math.floor(snapshot.tier)));
+  const waveReached = Math.max(1, Math.floor(snapshot.wave));
+  const kills = Math.max(0, Math.floor(snapshot.kills));
+  const bossKills = Math.max(0, Math.floor(snapshot.bossKills));
+  const finalCoins = Math.floor(Math.max(0, snapshot.rawCoinsEarned, snapshot.coinsEarned));
+
+  const prevBest = save.bestWaveByTier[tier] ?? 0;
+  const isNewBest = waveReached > prevBest;
+  if (isNewBest) {
+    save.bestWaveByTier[tier] = waveReached;
+  }
+
+  const prevUnlocked = save.unlockedTier;
+  let unlockedNextTier = false;
+  if (tier < TIER_DEFS.length && waveReached >= TIER_UNLOCK_WAVE) {
+    if (save.unlockedTier <= tier) {
+      save.unlockedTier = tier + 1;
+      unlockedNextTier = save.unlockedTier > prevUnlocked;
+    } else if (snapshot.unlockedTierDuringRun && save.unlockedTier === tier + 1) {
+      unlockedNextTier = true;
+    }
+  }
+
+  save.coins += finalCoins;
+  save.totalKills += kills;
+  save.totalRuns += 1;
+  save.activeRun = null;
+  saveGame(save);
+
+  return {
+    tier,
+    waveReached,
+    kills,
+    bossKills,
+    cashEarned: Math.round(Math.max(0, snapshot.totalCashEarned)),
+    coinsEarned: finalCoins,
+    durationSeconds: Math.floor(Math.max(0, snapshot.runTime)),
+    isNewBest,
+    unlockedNextTier,
+  };
 }
